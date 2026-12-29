@@ -1416,14 +1416,6 @@
             else if (touchEndX - touchStartX > 50) stackPrev(null);
         }, { passive: true });
 
-        window.addEventListener('scroll', () => {
-            if (!isMobileView()) return;
-            const currentY = window.scrollY;
-            const delta = Math.abs(currentY - lastScrollPos);
-            lastScrollPos = currentY;
-            mobileScrollBoost = Math.min(mobileScrollBoost + delta * 0.08, 3.2);
-        }, { passive: true });
-
         // =====================================================================
         // 繪圖核心
         // =====================================================================
@@ -1528,8 +1520,7 @@
                 lastAmbientTime = now;
             }
 
-            scrollOffset += 0.24 + mobileScrollBoost;
-            mobileScrollBoost *= 0.92;
+            scrollOffset += 0.24;
 
             ctx.fillStyle = "#050505";
             ctx.fillRect(0, 0, width, height);
