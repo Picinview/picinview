@@ -709,4 +709,935 @@
         const colorCanvas = document.createElement('canvas');
         const colorCtx = colorCanvas.getContext('2d');
         const maskCanvas = document.createElement('canvas');
-        const
+        const maskCtx = maskCanvas.getContext('2d');
+
+        let width = 0, height = 0, dpr = 1;
+        let mouse = { x: 0, y: 0, px: 0, py: 0 };
+        let points = [];           // 電腦版漣漪粒子
+        let mobileRipples = [];    // 手機版柔焦水波漣漪
+        let scrollOffset = 0;
+        let mobileScrollBoost = 0;
+        let lastScrollPos = 0;
+        let lastAmbientTime = 0;
+        let lastTouchSpawn = { x: -999, y: -999, time: 0 };
+
+        let lastThumbElement = null;
+        let lastLightboxTargetRect = null;
+        let isMobileInfoActive = false;
+        let currentStackData = null;
+        let currentStackIndex = 0;
+        let touchStartX = 0;
+
+        function isMobileView() {
+            return window.innerWidth <= 768;
+        }
+
+        // 手機版右上角霧面玻璃下拉選單
+        window.closeMobileMenu = () => {
+            document.getElementById('mobile-menu')?.classList.remove('open');
+            document.getElementById('mobile-menu-backdrop')?.classList.remove('open');
+            document.getElementById('mobile-menu-trigger')?.classList.remove('open');
+        };
+
+        window.toggleMobileMenu = (e) => {
+            if (e) e.stopPropagation();
+            const menu = document.getElementById('mobile-menu');
+            const backdrop = document.getElementById('mobile-menu-backdrop');
+            const trigger = document.getElementById('mobile-menu-trigger');
+            if (menu.classList.contains('open')) {
+                closeMobileMenu();
+            } else {
+                menu.classList.add('open');
+                backdrop.classList.add('open');
+                trigger.classList.add('open');
+            }
+        };
+
+        window.copyEmail = () => {
+            const textArea = document.createElement("textarea");
+            textArea.value = CONTACT_EMAIL;
+            textArea.style.position = "fixed";
+            textArea.style.left = "-9999px";
+            textArea.style.top = "0";
+            textArea.setAttribute('readonly', '');
+            document.body.appendChild(textArea);
+            textArea.select();
+            textArea.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                const toast = document.getElementById('copy-toast');
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 2000);
+            } catch (err) {}
+            document.body.removeChild(textArea);
+        };
+
+        // =====================================================================
+        // 平滑頁面切換
+        // =====================================================================
+        const scrollPositions = {};
+        let pageSwitchToken = 0;
+
+        window.switchPage = (pageId, fromPopState = false) => {
+            const currentActive = document.querySelector('.page-content.active');
+            const nextPage = document.getElementById(`page-${pageId}`);
+            if (!nextPage) return;
+
+            let prevId = '';
+            if (currentActive) {
+                prevId = currentActive.id.replace('page-', '');
+                scrollPositions[prevId] = window.scrollY;
+            }
+
+            if (pageId === 'portfolio' && (prevId === 'about' || prevId === 'contact')) {
+                scrollPositions['portfolio'] = 0;
+            }
+
+            // 更新手機選單粗體標記
+            document.querySelectorAll('.mobile-nav-link').forEach(link => {
+                const target = link.dataset.page;
+                link.classList.toggle('current', target === pageId || (pageId === 'gallery' && target === 'portfolio'));
+            });
+
+            if (!fromPopState) {
+                const url = getPageUrl(pageId);
+                setHistoryState('push', { page: pageId }, url);
+            }
+
+            if (pageId === 'portfolio') updatePageMeta('');
+            else if (pageId === 'about') updatePageMeta('About Me');
+            else if (pageId === 'contact') updatePageMeta('Contact');
+            else if (pageId === 'gallery' && currentCategory) updatePageMeta(currentCategory);
+
+            const token = ++pageSwitchToken;
+            const activateNext = () => {
+                if (token !== pageSwitchToken) return;
+                document.querySelectorAll('.page-content').forEach(p => p.classList.remove('active', 'visible'));
+                nextPage.classList.add('active');
+
+                if (pageId === 'portfolio' && scrollPositions['portfolio'] !== undefined) {
+                    window.scrollTo(0, scrollPositions['portfolio']);
+                } else {
+                    window.scrollTo(0, 0);
+                }
+
+                nextPage.offsetHeight;
+                requestAnimationFrame(() => {
+                    if (token !== pageSwitchToken) return;
+                    nextPage.classList.add('visible');
+                });
+
+                canvasContainer.style.opacity = (pageId === 'portfolio') ? "1" : "0.2";
+                document.body.style.overflowY = "auto";
+            };
+
+            if (currentActive && currentActive !== nextPage) {
+                currentActive.classList.remove('visible');
+                setTimeout(activateNext, 180);
+            } else {
+                activateNext();
+            }
+        };
+
+        // =====================================================================
+        // Lightbox（GPU FLIP 精準縮放 + Stack 切換）
+        // =====================================================================
+        function computeLightboxTargetRect(aspectSourceImg) {
+            const vpW = window.innerWidth;
+            const vpH = window.innerHeight;
+            const mobile = isMobileView();
+            const imgContainer = document.getElementById('lightbox-img-container');
+            const lbTitle = document.getElementById('lb-title');
+            const lbDesc = document.getElementById('lb-description');
+
+            const hasInfo = lbTitle.innerText.trim().length > 0 || lbDesc.innerText.trim().length > 0;
+            const natW = aspectSourceImg.naturalWidth || 1000;
+            const natH = aspectSourceImg.naturalHeight || 1000;
+            const aspect = natW / natH;
+
+            let maxW, maxH, centerX, centerY;
+            if (mobile) {
+                maxW = vpW * 0.92;
+                maxH = vpH * 0.72;
+                centerX = vpW / 2;
+                centerY = vpH / 2;
+            } else if (!hasInfo) {
+                maxW = vpW * 0.92;
+                maxH = vpH * 0.88;
+                centerX = vpW / 2;
+                centerY = vpH / 2;
+            } else {
+                const cRect = imgContainer.getBoundingClientRect();
+                maxW = Math.max(200, cRect.width * 0.96);
+                maxH = Math.max(200, cRect.height * 0.92);
+                centerX = cRect.left + cRect.width / 2;
+                centerY = cRect.top + cRect.height / 2;
+            }
+
+            let targetW = maxW;
+            let targetH = targetW / aspect;
+            if (targetH > maxH) {
+                targetH = maxH;
+                targetW = targetH * aspect;
+            }
+            return {
+                left: centerX - targetW / 2,
+                top: centerY - targetH / 2,
+                width: targetW,
+                height: targetH
+            };
+        }
+
+        function positionLightboxImageAtTarget(lbImg, aspectSourceImg = lbImg) {
+            const target = computeLightboxTargetRect(aspectSourceImg);
+            lastLightboxTargetRect = target;
+            lbImg.style.left = `${target.left}px`;
+            lbImg.style.top = `${target.top}px`;
+            lbImg.style.width = `${target.width}px`;
+            lbImg.style.height = `${target.height}px`;
+            lbImg.style.maxWidth = 'none';
+            lbImg.style.maxHeight = 'none';
+            return target;
+        }
+
+        function updateStackUI(direction = 1) {
+            if (!currentStackData) return;
+            const lbImg = document.getElementById('lightbox-img');
+            const hint = document.getElementById('close-hint');
+            const mobile = isMobileView();
+            const hasInfo = document.getElementById('lb-title').innerText.trim().length > 0 ||
+                            document.getElementById('lb-description').innerText.trim().length > 0;
+
+            lbImg.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease';
+            lbImg.style.transform = `translate3d(${direction > 0 ? '-48px' : '48px'}, 0, 0) scale(0.96)`;
+            lbImg.style.opacity = '0';
+
+            setTimeout(() => {
+                const nextSrc = currentStackData.images[currentStackIndex];
+                const applyEnter = () => {
+                    positionLightboxImageAtTarget(lbImg);
+                    lbImg.style.transition = 'none';
+                    lbImg.style.transform = `translate3d(${direction > 0 ? '48px' : '-48px'}, 0, 0) scale(0.96)`;
+                    lbImg.offsetHeight;
+                    lbImg.style.transition = 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease';
+                    lbImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+                    lbImg.style.opacity = '1';
+
+                    if (mobile && !isMobileInfoActive) {
+                        if (currentStackIndex < currentStackData.images.length - 1) {
+                            hint.innerHTML = `<span class="opacity-60" onclick="passStack(event)">Pass</span> <span class="ml-4">Next</span>`;
+                        } else if (hasInfo) {
+                            hint.innerText = "Click";
+                        }
+                    }
+                };
+                lbImg.onload = applyEnter;
+                lbImg.src = nextSrc;
+                if (lbImg.complete && lbImg.naturalWidth > 0) {
+                    lbImg.onload = null;
+                    applyEnter();
+                }
+            }, 340);
+        }
+
+        window.stackNext = (e) => { if (e) e.stopPropagation(); if (currentStackData) { currentStackIndex = (currentStackIndex + 1) % currentStackData.images.length; updateStackUI(1); } };
+        window.stackPrev = (e) => { if (e) e.stopPropagation(); if (currentStackData) { currentStackIndex = (currentStackIndex - 1 + currentStackData.images.length) % currentStackData.images.length; updateStackUI(-1); } };
+
+        window.passStack = (e) => {
+            if (e) e.stopPropagation();
+            if (!currentStackData) return;
+            const overlay = document.getElementById('lightbox-overlay');
+            const hint = document.getElementById('close-hint');
+            currentStackIndex = currentStackData.images.length - 1;
+            updateStackUI(1);
+            setTimeout(() => {
+                overlay.classList.add('info-active');
+                hint.innerText = "Click anywhere to close";
+                isMobileInfoActive = true;
+            }, 420);
+        };
+
+        window.handleLightboxClick = (e) => {
+            if (e.target.tagName === 'A' || e.target.closest('.nav-arrow') || e.target.closest('span[onclick*="passStack"]')) return;
+            const mobile = isMobileView();
+            const overlay = document.getElementById('lightbox-overlay');
+            const hint = document.getElementById('close-hint');
+            const hasInfo = document.getElementById('lb-title').innerText.trim().length > 0 ||
+                            document.getElementById('lb-description').innerText.trim().length > 0;
+            if (mobile) {
+                if (currentStackData && !isMobileInfoActive) {
+                    if (currentStackIndex < currentStackData.images.length - 1) {
+                        currentStackIndex++; updateStackUI(1);
+                    } else if (hasInfo) {
+                        overlay.classList.add('info-active'); hint.innerText = "Click anywhere to close"; isMobileInfoActive = true;
+                    } else { closeLightbox(); }
+                } else if (hasInfo && !isMobileInfoActive) {
+                    overlay.classList.add('info-active'); hint.innerText = "Click anywhere to close"; isMobileInfoActive = true;
+                } else { closeLightbox(); }
+            } else { closeLightbox(); }
+        };
+
+        window.openLightbox = (photoData, thumbElement, fromRoute = false, forcedWorkSlug = null) => {
+            closeMobileMenu();
+            const thumbImg = thumbElement.querySelector('img') || thumbElement;
+            lastThumbElement = thumbImg;
+            isMobileInfoActive = false;
+            currentStackData = (photoData && photoData.type === 'stack') ? photoData : null;
+            currentStackIndex = 0;
+
+            const matchedEntry = currentCategory
+                ? getWorkEntries(currentCategory).find(entry => entry.photo === photoData)
+                : null;
+            currentWorkSlug = forcedWorkSlug || thumbElement?.dataset?.workSlug || matchedEntry?.slug || null;
+
+            if (currentStackData) {
+                currentStackData.images.forEach(url => {
+                    const preloadImg = new Image();
+                    preloadImg.src = url;
+                });
+            }
+
+            isLightboxOpen = true;
+            lightboxCanGoBack = !fromRoute;
+
+            if (!fromRoute && currentCategory && currentWorkSlug) {
+                setHistoryState(
+                    'push',
+                    { page: 'gallery', category: currentCategory, work: currentWorkSlug },
+                    getWorkUrl(currentCategory, currentWorkSlug)
+                );
+            }
+
+            const lightbox = document.getElementById('lightbox-overlay');
+            const lbImg = document.getElementById('lightbox-img');
+            const lbTitle = document.getElementById('lb-title');
+            const lbDesc = document.getElementById('lb-description');
+            const hint = document.getElementById('close-hint');
+            const mobile = isMobileView();
+            const src = currentStackData ? currentStackData.images[0] : (typeof photoData === 'object' ? photoData.src : photoData);
+            lbTitle.innerText = typeof photoData === 'object' ? (photoData.title || '') : '';
+            lbDesc.innerHTML = typeof photoData === 'object' ? (photoData.description || '') : '';
+            document.querySelectorAll('.nav-arrow').forEach(a => a.style.display = (currentStackData && !mobile) ? 'flex' : 'none');
+
+            if (mobile) {
+                if (currentStackData) {
+                    hint.innerHTML = `<span class="opacity-60" onclick="passStack(event)">Pass</span> <span class="ml-4">Next</span>`;
+                } else {
+                    hint.innerText = (lbTitle.innerText || lbDesc.innerText) ? 'Click' : 'Click anywhere to close';
+                }
+            } else {
+                hint.innerText = 'Click anywhere to close';
+            }
+
+            const fromRect = thumbImg.getBoundingClientRect();
+            lbImg.style.filter = 'none';
+            lbImg.src = src;
+            lightbox.style.display = 'flex';
+            lightbox.offsetHeight;
+
+            const startAnim = () => {
+                const target = positionLightboxImageAtTarget(lbImg, thumbImg.naturalWidth ? thumbImg : lbImg);
+                if (fromRect.width > 0) {
+                    const dx = fromRect.left - target.left;
+                    const dy = fromRect.top - target.top;
+                    const scale = fromRect.width / Math.max(1, target.width);
+                    lbImg.style.transition = 'none';
+                    lbImg.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+                    lbImg.style.opacity = '1';
+                } else {
+                    lbImg.style.transition = 'none';
+                    lbImg.style.transform = 'translate3d(0, 12px, 0) scale(0.95)';
+                    lbImg.style.opacity = '0';
+                }
+                lbImg.offsetHeight;
+                requestAnimationFrame(() => {
+                    lightbox.classList.add('active');
+                    lbImg.style.transition = 'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease, filter 0.35s ease';
+                    lbImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+                    lbImg.style.opacity = '1';
+                });
+            };
+
+            if (thumbImg.naturalWidth > 0 || (lbImg.complete && lbImg.naturalWidth > 0)) {
+                startAnim();
+            } else {
+                lbImg.onload = () => { lbImg.onload = null; startAnim(); };
+            }
+
+            document.body.style.overflow = 'hidden';
+
+            const title = (photoData && typeof photoData === 'object' && photoData.title)
+                ? photoData.title
+                : currentCategory;
+            updatePageMeta(title || currentCategory || '');
+        };
+
+        window.closeLightbox = (fromPopState = false) => {
+            const lightbox = document.getElementById('lightbox-overlay');
+            const lbImg = document.getElementById('lightbox-img');
+
+            isLightboxOpen = false;
+            lightbox.classList.remove('active', 'info-active');
+            lbImg.style.filter = 'none';
+
+            const thumbRect = lastThumbElement?.getBoundingClientRect?.();
+            if (thumbRect && thumbRect.width > 0 && lastLightboxTargetRect) {
+                const dx = thumbRect.left - lastLightboxTargetRect.left;
+                const dy = thumbRect.top - lastLightboxTargetRect.top;
+                const scale = thumbRect.width / Math.max(1, lastLightboxTargetRect.width);
+                lbImg.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease';
+                lbImg.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+                lbImg.style.opacity = '0';
+            } else {
+                lbImg.style.transition = 'transform 0.32s ease, opacity 0.28s ease';
+                lbImg.style.transform = 'translate3d(0, 12px, 0) scale(0.94)';
+                lbImg.style.opacity = '0';
+            }
+
+            setTimeout(() => {
+                if (!lightbox.classList.contains('active')) {
+                    lightbox.style.display = 'none';
+                    lbImg.src = '';
+                    lbImg.style.opacity = '1';
+                    lbImg.style.transform = 'translate3d(0, 0, 0) scale(1)';
+                    currentStackData = null;
+                    currentStackIndex = 0;
+                }
+            }, 430);
+
+            document.body.style.overflowY = 'auto';
+            updatePageMeta(currentCategory || '');
+
+            if (!fromPopState) {
+                if (lightboxCanGoBack) {
+                    history.back();
+                } else if (currentCategory) {
+                    setHistoryState(
+                        'replace',
+                        { page: 'gallery', category: currentCategory },
+                        getGalleryUrl(currentCategory)
+                    );
+                }
+            }
+
+            currentWorkSlug = null;
+            lightboxCanGoBack = false;
+        };
+
+        window.openGallery = (category, fromRoute = false) => {
+            if (!CATEGORY_GALLERIES[category]) return;
+
+            currentCategory = category;
+            currentWorkSlug = null;
+
+            const grid = document.getElementById('gallery-grid');
+            grid.innerHTML = '';
+            document.getElementById('gallery-title').innerText = category;
+            document.getElementById('gallery-label').innerText = `Category ${CATEGORY_MAPPING[category] || '00'}`;
+
+            getWorkEntries(category).forEach(({ photo, slug }) => {
+                const item = document.createElement('div');
+                item.className = 'gallery-item';
+                item.dataset.workSlug = slug;
+
+                const isStack = photo && typeof photo === 'object' && photo.type === 'stack';
+                const workTitle = (photo && typeof photo === 'object' && photo.title) ? photo.title : '';
+                const mainSrc = isStack
+                    ? photo.images[0]
+                    : (photo && typeof photo === 'object' ? photo.src : photo);
+
+                item.innerHTML = `<img src="${mainSrc}" alt="${workTitle || 'Work'}" loading="lazy" class="gallery-thumb-img"><div class="item-info"><p class="item-name">${workTitle}</p></div>`;
+                item.onclick = (e) => {
+                    e.stopPropagation();
+                    // 手機版兩段式點擊：第一下預覽名稱與微放大，第二下開啟 Lightbox（無標題照片直接開啟）
+                    if (isMobileView() && workTitle) {
+                        if (!item.classList.contains('is-previewing')) {
+                            document.querySelectorAll('#gallery-grid .gallery-item.is-previewing')
+                                .forEach(el => el.classList.remove('is-previewing'));
+                            item.classList.add('is-previewing');
+                            return;
+                        }
+                        item.classList.remove('is-previewing');
+                    }
+                    openLightbox(photo, item, false, slug);
+                };
+                grid.appendChild(item);
+            });
+
+            switchPage('gallery', true);
+
+            // 相簿作品依序平滑浮現
+            const items = grid.querySelectorAll('.gallery-item');
+            items.forEach((el, idx) => {
+                setTimeout(() => el.classList.add('revealed'), 220 + idx * 65);
+            });
+
+            if (!fromRoute) {
+                setHistoryState(
+                    'push',
+                    { page: 'gallery', category },
+                    getGalleryUrl(category)
+                );
+            }
+            updatePageMeta(category);
+        };
+        
+        // =====================================================================
+        // 路由套用與鍵盤事件
+        // =====================================================================
+        function applyRouteFromLocation({ initial = false } = {}) {
+            const route = parseCurrentRoute();
+
+            if (route.type === 'page') {
+                if (isLightboxOpen) closeLightbox(true);
+                currentCategory = null;
+                currentWorkSlug = null;
+                switchPage(route.page, true);
+
+                if (initial) {
+                    setHistoryState('replace', { page: route.page }, getPageUrl(route.page));
+                }
+                return;
+            }
+
+            if (route.type === 'gallery') {
+                if (isLightboxOpen) closeLightbox(true);
+                openGallery(route.category, true);
+
+                if (initial) {
+                    setHistoryState(
+                        'replace',
+                        { page: 'gallery', category: route.category },
+                        getGalleryUrl(route.category)
+                    );
+                }
+                return;
+            }
+
+            if (route.type === 'work') {
+                if (isLightboxOpen) closeLightbox(true);
+
+                openGallery(route.category, true);
+                const entry = getWorkEntries(route.category).find(({ slug }) =>
+                    normalizeUrlName(slug).toLocaleLowerCase() === normalizeUrlName(route.workSlug).toLocaleLowerCase()
+                );
+
+                if (!entry) {
+                    setHistoryState(
+                        'replace',
+                        { page: 'gallery', category: route.category },
+                        getGalleryUrl(route.category)
+                    );
+                    updatePageMeta(route.category);
+                    return;
+                }
+
+                currentWorkSlug = entry.slug;
+                const thumb = Array.from(document.querySelectorAll('#gallery-grid .gallery-item'))
+                    .find(item => item.dataset.workSlug === entry.slug);
+
+                if (initial) {
+                    setHistoryState(
+                        'replace',
+                        { page: 'gallery', category: route.category, work: entry.slug },
+                        getWorkUrl(route.category, entry.slug)
+                    );
+                }
+
+                setTimeout(() => {
+                    if (thumb) openLightbox(entry.photo, thumb, true, entry.slug);
+                }, 260);
+                return;
+            }
+
+            if (isLightboxOpen) closeLightbox(true);
+            currentCategory = null;
+            currentWorkSlug = null;
+            switchPage('portfolio', true);
+            setHistoryState('replace', { page: 'portfolio' }, '/');
+            updatePageMeta('');
+        }
+
+        window.addEventListener('popstate', () => {
+            applyRouteFromLocation({ initial: false });
+        });
+        applyRouteFromLocation({ initial: true });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const currentPage = document.querySelector('.page-content.active')?.id;
+                if (isLightboxOpen) {
+                    history.back();
+                } else if (currentPage && currentPage !== 'page-portfolio') {
+                    history.back();
+                }
+                return;
+            }
+            if (!currentStackData) return;
+            if (e.key === 'ArrowRight') stackNext(null);
+            else if (e.key === 'ArrowLeft') stackPrev(null);
+        });
+
+        // 手機版點擊空白處收合預覽、鎖定圖片長按系統選單
+        document.addEventListener('click', (e) => {
+            if (!isMobileView()) return;
+            if (!e.target.closest('.gallery-item')) {
+                document.querySelectorAll('#gallery-grid .gallery-item.is-previewing')
+                    .forEach(el => el.classList.remove('is-previewing'));
+            }
+        });
+        document.addEventListener('contextmenu', (e) => {
+            if (!isMobileView()) return;
+            if (e.target.closest('.gallery-item') || e.target.closest('#lightbox-overlay') || e.target.tagName === 'IMG') {
+                e.preventDefault();
+            }
+        });
+
+        // =====================================================================
+        // Canvas 尺寸與互動（電腦版維持原特效，手機版使用柔焦水波漣漪）
+        // =====================================================================
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            dpr = isMobileView() ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            if (isMobileView()) {
+                colorCanvas.width = canvas.width;
+                colorCanvas.height = canvas.height;
+                colorCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                maskCanvas.width = canvas.width;
+                maskCanvas.height = canvas.height;
+                maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            if (isLightboxOpen) {
+                const lbImg = document.getElementById('lightbox-img');
+                if (lbImg && lbImg.naturalWidth > 0) positionLightboxImageAtTarget(lbImg);
+            }
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // 電腦版滑鼠互動（完全維持原邏輯）
+        window.addEventListener('mousemove', e => {
+            if (isMobileView()) return;
+            mouse.px = mouse.x; mouse.py = mouse.y;
+            mouse.x = e.clientX; mouse.y = e.clientY;
+            cursor.style.left = `${mouse.x}px`;
+            cursor.style.top = `${mouse.y}px`;
+            if (Math.abs(mouse.x - mouse.px) > 1 || Math.abs(mouse.y - mouse.py) > 1) {
+                points.push({
+                    x: mouse.x, y: mouse.y,
+                    vx: (mouse.x - mouse.px) * 0.35,
+                    vy: (mouse.y - mouse.py) * 0.35,
+                    age: 0, maxAge: 160, growthAge: 90
+                });
+            }
+        });
+
+        // 手機版柔焦水波漣漪
+        function spawnMobileRipple(x, y, options = {}) {
+            if (mobileRipples.length >= 14) mobileRipples.shift();
+            mobileRipples.push({
+                x, y,
+                vx: options.vx || 0,
+                vy: options.vy || 0,
+                age: 0,
+                maxAge: options.maxAge || 115,
+                maxRadius: options.maxRadius || (135 + Math.random() * 55),
+                ringOpacity: options.ringOpacity ?? 0.28,
+                isAmbient: Boolean(options.isAmbient)
+            });
+        }
+
+        function spawnAmbientRipple(immediate = false) {
+            const zones = [
+                { x: width * 0.22, y: height * 0.22 },
+                { x: width * 0.78, y: height * 0.26 },
+                { x: width * 0.26, y: height * 0.76 },
+                { x: width * 0.76, y: height * 0.72 },
+                { x: width * 0.50, y: height * 0.16 },
+                { x: width * 0.50, y: height * 0.84 }
+            ];
+            const zone = zones[Math.floor(Math.random() * zones.length)];
+            const jitterX = (Math.random() - 0.5) * width * 0.18;
+            const jitterY = (Math.random() - 0.5) * height * 0.12;
+            spawnMobileRipple(
+                Math.max(30, Math.min(width - 30, zone.x + jitterX)),
+                Math.max(30, Math.min(height - 30, zone.y + jitterY)),
+                {
+                    vx: (Math.random() - 0.5) * 0.28,
+                    vy: -0.25 - Math.random() * 0.25,
+                    maxAge: immediate ? 150 : 175,
+                    maxRadius: 170 + Math.random() * 65,
+                    ringOpacity: 0.16,
+                    isAmbient: true
+                }
+            );
+        }
+
+        window.addEventListener('touchstart', e => {
+            const t = e.touches[0];
+            if (!t) return;
+            touchStartX = t.screenX;
+            if (!isMobileView() || isLightboxOpen) return;
+            spawnMobileRipple(t.clientX, t.clientY, { maxRadius: 175, maxAge: 120, ringOpacity: 0.34 });
+            lastTouchSpawn = { x: t.clientX, y: t.clientY, time: performance.now() };
+        }, { passive: true });
+
+        window.addEventListener('touchmove', e => {
+            if (!isMobileView() || isLightboxOpen) return;
+            const t = e.touches[0];
+            if (!t) return;
+            const dx = t.clientX - lastTouchSpawn.x;
+            const dy = t.clientY - lastTouchSpawn.y;
+            const dist = Math.hypot(dx, dy);
+            const now = performance.now();
+            if (dist > 26 && now - lastTouchSpawn.time > 35) {
+                spawnMobileRipple(t.clientX, t.clientY, {
+                    vx: dx * 0.04,
+                    vy: dy * 0.04,
+                    maxRadius: 135,
+                    maxAge: 95,
+                    ringOpacity: 0.22
+                });
+                lastTouchSpawn = { x: t.clientX, y: t.clientY, time: now };
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', e => {
+            const touchEndX = e.changedTouches[0]?.screenX ?? touchStartX;
+            if (!currentStackData || isMobileInfoActive) return;
+            if (touchStartX - touchEndX > 50) stackNext(null);
+            else if (touchEndX - touchStartX > 50) stackPrev(null);
+        }, { passive: true });
+
+        window.addEventListener('scroll', () => {
+            if (!isMobileView()) return;
+            const currentY = window.scrollY;
+            const delta = Math.abs(currentY - lastScrollPos);
+            lastScrollPos = currentY;
+            mobileScrollBoost = Math.min(mobileScrollBoost + delta * 0.08, 3.2);
+        }, { passive: true });
+
+        // =====================================================================
+        // 繪圖核心
+        // =====================================================================
+        function drawCoverImage(targetCtx, img, dx, dy, dw, dh) {
+            const imgW = img.naturalWidth;
+            const imgH = img.naturalHeight;
+            if (!img.complete || imgW === 0) return;
+            const imgAspect = imgW / imgH;
+            const destAspect = dw / dh;
+            let sx, sy, sw, sh;
+            if (imgAspect > destAspect) {
+                sh = imgH; sw = imgH * destAspect; sx = (imgW - sw) / 2; sy = 0;
+            } else {
+                sw = imgW; sh = imgW / destAspect; sx = 0; sy = (imgH - sh) / 2;
+            }
+            targetCtx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        }
+
+        function applyMonochromeDim(targetCtx, dimAlpha) {
+            // 使用標準 Canvas 合成模式取代 ctx.filter，確保 Safari / iOS / iPadOS 也能正確呈現暗色黑白底圖
+            targetCtx.save();
+            targetCtx.globalCompositeOperation = 'saturation';
+            targetCtx.fillStyle = '#000000';
+            targetCtx.fillRect(0, 0, width, height);
+            targetCtx.globalCompositeOperation = 'source-over';
+            targetCtx.fillStyle = `rgba(5, 5, 5, ${dimAlpha})`;
+            targetCtx.fillRect(0, 0, width, height);
+            targetCtx.restore();
+        }
+
+        function drawDesktopGrid(isColor, offset) {
+            if (loadedImages.length === 0) return;
+            const COLS = 5;
+            const gap = 15;
+            const imgW = (width - (COLS + 1) * gap) / COLS;
+            const imgH = imgW * 1.1;
+            const totalRows = 30 / COLS;
+            const totalGridHeight = totalRows * (imgH + gap);
+            ctx.save();
+            for (let i = 0; i < 30; i++) {
+                const c = i % COLS;
+                const r = Math.floor(i / COLS);
+                const img = loadedImages[imageSequence[i] % loadedImages.length];
+                const x = gap + c * (imgW + gap);
+                const colOffsets = [0, 120, -80, 200, 40];
+                let yBase = gap + r * (imgH + gap) + colOffsets[c];
+                let y = ((yBase - offset) % totalGridHeight + totalGridHeight) % totalGridHeight - imgH;
+                const drawImg = (posY) => {
+                    if (posY + imgH > -imgH && posY < height + imgH) {
+                        if (img && img.complete && img.naturalWidth !== 0) {
+                            drawCoverImage(ctx, img, x, posY, imgW, imgH);
+                        } else {
+                            ctx.fillStyle = isColor ? "#222" : "#111";
+                            ctx.fillRect(x, posY, imgW, imgH);
+                        }
+                    }
+                };
+                drawImg(y); drawImg(y + totalGridHeight); drawImg(y - totalGridHeight);
+            }
+            if (!isColor) applyMonochromeDim(ctx, 0.85);
+            ctx.restore();
+        }
+
+        function drawMobileGrid(targetCtx, isColor, offset) {
+            if (loadedImages.length === 0) return;
+            const COLS = 2;
+            const gap = 10;
+            const imgW = (width - (COLS + 1) * gap) / COLS;
+            const imgH = imgW * 1.25;
+            const totalItems = 14;
+            const totalRows = totalItems / COLS;
+            const totalGridHeight = totalRows * (imgH + gap);
+            const colOffsets = [0, imgH * 0.42];
+
+            targetCtx.save();
+            for (let i = 0; i < totalItems; i++) {
+                const c = i % COLS;
+                const r = Math.floor(i / COLS);
+                const img = loadedImages[imageSequence[i] % loadedImages.length];
+                const x = gap + c * (imgW + gap);
+                const yBase = gap + r * (imgH + gap) + colOffsets[c];
+                const y = ((yBase - offset) % totalGridHeight + totalGridHeight) % totalGridHeight - imgH;
+                const drawCard = (posY) => {
+                    if (posY + imgH > -20 && posY < height + 20) {
+                        if (img && img.complete && img.naturalWidth !== 0) {
+                            drawCoverImage(targetCtx, img, x, posY, imgW, imgH);
+                        } else {
+                            targetCtx.fillStyle = isColor ? "#242428" : "#111114";
+                            targetCtx.fillRect(x, posY, imgW, imgH);
+                        }
+                    }
+                };
+                drawCard(y); drawCard(y + totalGridHeight); drawCard(y - totalGridHeight);
+            }
+            if (!isColor) applyMonochromeDim(targetCtx, 0.76);
+            targetCtx.restore();
+        }
+
+        function renderMobile(now) {
+            if (now - lastAmbientTime > 2100 && mobileRipples.length < 4) {
+                spawnAmbientRipple(false);
+                lastAmbientTime = now;
+            }
+
+            scrollOffset += 0.24 + mobileScrollBoost;
+            mobileScrollBoost *= 0.92;
+
+            ctx.fillStyle = "#050505";
+            ctx.fillRect(0, 0, width, height);
+            drawMobileGrid(ctx, false, scrollOffset);
+
+            if (mobileRipples.length > 0) {
+                maskCtx.clearRect(0, 0, width, height);
+                for (let i = mobileRipples.length - 1; i >= 0; i--) {
+                    const r = mobileRipples[i];
+                    r.age++;
+                    r.x += r.vx; r.y += r.vy;
+                    r.vx *= 0.96; r.vy *= 0.96;
+
+                    const t = r.age / r.maxAge;
+                    if (t >= 1) {
+                        mobileRipples.splice(i, 1);
+                        continue;
+                    }
+
+                    const easeOut = 1 - Math.pow(1 - t, 3);
+                    const radius = Math.max(12, r.maxRadius * (0.22 + 0.78 * easeOut));
+                    const fadeIn = Math.min(t / 0.16, 1);
+                    const fadeOut = Math.pow(1 - t, 1.35);
+                    const alpha = fadeIn * fadeOut * (r.isAmbient ? 0.85 : 1.0);
+
+                    const grad = maskCtx.createRadialGradient(r.x, r.y, radius * 0.08, r.x, r.y, radius);
+                    grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+                    grad.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.62})`);
+                    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+                    maskCtx.fillStyle = grad;
+                    maskCtx.beginPath();
+                    maskCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+                    maskCtx.fill();
+
+                    r._curRadius = radius;
+                    r._curAlpha = alpha;
+                }
+
+                colorCtx.clearRect(0, 0, width, height);
+                colorCtx.globalCompositeOperation = 'source-over';
+                drawMobileGrid(colorCtx, true, scrollOffset);
+                colorCtx.globalCompositeOperation = 'destination-in';
+                colorCtx.drawImage(maskCanvas, 0, 0, width, height);
+                colorCtx.globalCompositeOperation = 'source-over';
+                ctx.drawImage(colorCanvas, 0, 0, width, height);
+
+                ctx.save();
+                for (let i = 0; i < mobileRipples.length; i++) {
+                    const r = mobileRipples[i];
+                    if (!r._curRadius || r._curAlpha <= 0.02) continue;
+
+                    ctx.beginPath();
+                    ctx.arc(r.x, r.y, r._curRadius * 0.86, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${r._curAlpha * r.ringOpacity})`;
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+
+                    if (r._curRadius > 45) {
+                        ctx.beginPath();
+                        ctx.arc(r.x, r.y, r._curRadius * 0.62, 0, Math.PI * 2);
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${r._curAlpha * r.ringOpacity * 0.45})`;
+                        ctx.lineWidth = 0.75;
+                        ctx.stroke();
+                    }
+                }
+                ctx.restore();
+            }
+        }
+
+        function renderDesktop() {
+            scrollOffset += 0.3;
+            ctx.fillStyle = "#050505";
+            ctx.fillRect(0, 0, width, height);
+            drawDesktopGrid(false, scrollOffset);
+            if (points.length > 0) {
+                ctx.save();
+                ctx.beginPath();
+                for (let i = points.length - 1; i >= 0; i--) {
+                    const p = points[i];
+                    p.x += p.vx; p.y += p.vy;
+                    p.vx *= 0.96; p.vy *= 0.96;
+                    p.age++;
+                    const scaleIn = Math.min(p.age / p.growthAge, 1);
+                    const scaleOut = Math.max(1 - p.age / p.maxAge, 0);
+                    const size = (-(Math.cos(Math.PI * scaleIn) - 1) / 2) * scaleOut * 260;
+                    if (size > 0.1) { ctx.moveTo(p.x + size, p.y); ctx.arc(p.x, p.y, size, 0, Math.PI * 2); }
+                    if (p.age > p.maxAge) points.splice(i, 1);
+                }
+                ctx.clip();
+                drawDesktopGrid(true, scrollOffset);
+                ctx.restore();
+            }
+        }
+
+        if (isMobileView()) {
+            spawnAmbientRipple(true);
+            setTimeout(() => { if (isMobileView()) spawnAmbientRipple(true); }, 750);
+        }
+
+        function render(now) {
+            if (!document.hidden && !isLightboxOpen) {
+                if (isMobileView()) renderMobile(now || performance.now());
+                else renderDesktop();
+            }
+            requestAnimationFrame(render);
+        }
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>
