@@ -33,7 +33,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body, html {
-            margin: 0; padding: 0; width: 100%; height: 100%;
+            margin: 0; padding: 0; width: 100%; min-height: 100%;
             background-color: #050505; color: white;
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             scrollbar-width: none; -ms-overflow-style: none;
@@ -52,8 +52,9 @@
         body { overflow-x: hidden; overflow-y: auto; cursor: none; }
 
         #canvas-container {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh;
             z-index: 1; transition: opacity 0.8s ease; pointer-events: none;
+            transform: translateZ(0);
         }
         canvas { display: block; width: 100%; height: 100%; }
 
@@ -716,8 +717,7 @@
         let points = [];           // 電腦版漣漪粒子
         let mobileRipples = [];    // 手機版柔焦水波漣漪
         let scrollOffset = 0;
-        let mobileScrollBoost = 0;
-        let lastScrollPos = 0;
+        let lastFrameTime = 0;
         let lastAmbientTime = 0;
         let lastTouchSpawn = { x: -999, y: -999, time: 0 };
 
@@ -998,6 +998,7 @@
             }
 
             isLightboxOpen = true;
+            
             lightboxCanGoBack = !fromRoute;
 
             if (!fromRoute && currentCategory && currentWorkSlug) {
@@ -1181,7 +1182,7 @@
             }
             updatePageMeta(category);
         };
-        
+
         // =====================================================================
         // 路由套用與鍵盤事件
         // =====================================================================
@@ -1296,9 +1297,24 @@
         // =====================================================================
         // Canvas 尺寸與互動（電腦版維持原特效，手機版使用柔焦水波漣漪）
         // =====================================================================
-        function resize() {
-            width = window.innerWidth;
-            height = window.innerHeight;
+        function resize(force = false) {
+            const newWidth = window.innerWidth;
+            const containerHeight = canvasContainer.clientHeight || window.innerHeight;
+            const newHeight = isMobileView()
+                ? Math.max(window.innerHeight, containerHeight)
+                : window.innerHeight;
+
+            // 手機／iPad 捲動時 Safari 工具列收合只會微調高度，不重設畫布避免背景跳動
+            if (!force && isMobileView() && width === newWidth && newHeight <= height && height > 0) {
+                if (isLightboxOpen) {
+                    const lbImg = document.getElementById('lightbox-img');
+                    if (lbImg && lbImg.naturalWidth > 0) positionLightboxImageAtTarget(lbImg);
+                }
+                return;
+            }
+
+            width = newWidth;
+            height = newHeight;
             dpr = isMobileView() ? Math.min(window.devicePixelRatio || 1, 2) : 1;
 
             canvas.width = Math.round(width * dpr);
@@ -1319,8 +1335,8 @@
                 if (lbImg && lbImg.naturalWidth > 0) positionLightboxImageAtTarget(lbImg);
             }
         }
-        window.addEventListener('resize', resize);
-        resize();
+        window.addEventListener('resize', () => resize(false));
+        resize(true);
 
         // 電腦版滑鼠互動（完全維持原邏輯）
         window.addEventListener('mousemove', e => {
@@ -1514,13 +1530,14 @@
             targetCtx.restore();
         }
 
-        function renderMobile(now) {
+        function renderMobile(now, dt) {
             if (now - lastAmbientTime > 2100 && mobileRipples.length < 4) {
                 spawnAmbientRipple(false);
                 lastAmbientTime = now;
             }
 
-            scrollOffset += 0.24;
+            // 以時間差等速捲動（每秒 28px），避免 60Hz / 120Hz ProMotion 切換造成速度忽快忽慢
+            scrollOffset += 28 * dt;
 
             ctx.fillStyle = "#050505";
             ctx.fillRect(0, 0, width, height);
@@ -1591,8 +1608,8 @@
             }
         }
 
-        function renderDesktop() {
-            scrollOffset += 0.3;
+        function renderDesktop(dt) {
+            scrollOffset += 24 * dt;
             ctx.fillStyle = "#050505";
             ctx.fillRect(0, 0, width, height);
             drawDesktopGrid(false, scrollOffset);
@@ -1622,9 +1639,13 @@
         }
 
         function render(now) {
+            const ts = now || performance.now();
+            const dt = lastFrameTime ? Math.min((ts - lastFrameTime) / 1000, 0.05) : (1 / 60);
+            lastFrameTime = ts;
+
             if (!document.hidden && !isLightboxOpen) {
-                if (isMobileView()) renderMobile(now || performance.now());
-                else renderDesktop();
+                if (isMobileView()) renderMobile(ts, dt);
+                else renderDesktop(dt);
             }
             requestAnimationFrame(render);
         }
