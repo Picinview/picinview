@@ -557,12 +557,12 @@
             foldersContainer.appendChild(card);
         });
 
-        // 從所有相簿自動蒐集不重複的照片網址，縮小寬度為 =w600 後隨機取 20 張當背景
+        // 從所有相簿自動蒐集不重複的照片網址，縮小寬度為 =w600 後隨機取 30 張當背景
         function toThumbUrl(url, width = 600) {
             return String(url || '').replace(/=w\d+/, `=w${width}`);
         }
 
-        function pickRandomBackgroundUrls(count = 20, width = 600) {
+        function pickRandomBackgroundUrls(count = 30, width = 600) {
             const uniqueUrls = new Set();
             Object.values(CATEGORY_GALLERIES).forEach(items => {
                 (items || []).forEach(photo => {
@@ -588,13 +588,37 @@
             return pool.slice(0, Math.min(count, pool.length));
         }
 
-        const activeBgUrls = pickRandomBackgroundUrls(20, 600);
-        const loadedImages = activeBgUrls.map(src => {
+        const activeBgUrls = pickRandomBackgroundUrls(30, 600);
+        const loadedImages = activeBgUrls.map(() => {
             const img = new Image();
             img.decoding = 'async';
-            img.src = src;
+            img.fetchPriority = 'low';
+            img._loaded = false;
+            img._fadeAlpha = 0;
             return img;
         });
+
+        // 漸進式背景載入佇列：一次最多並行下載 4 張，避免首屏瞬間塞爆頻寬造成 lag
+        let nextBgLoadIndex = 0;
+        const BG_LOAD_CONCURRENCY = 4;
+        function pumpBackgroundQueue() {
+            if (nextBgLoadIndex >= activeBgUrls.length) return;
+            const idx = nextBgLoadIndex++;
+            const img = loadedImages[idx];
+            const advance = () => {
+                img._loaded = img.complete && img.naturalWidth > 0;
+                pumpBackgroundQueue();
+            };
+            img.onload = advance;
+            img.onerror = advance;
+            img.src = activeBgUrls[idx];
+        }
+        // 等首屏畫面穩定繪製後再分批啟動背景載入
+        setTimeout(() => {
+            for (let k = 0; k < Math.min(BG_LOAD_CONCURRENCY, activeBgUrls.length); k++) {
+                pumpBackgroundQueue();
+            }
+        }, 120);
 
         const imageSequence = [];
         function initDynamicSequence() {
@@ -1514,11 +1538,13 @@
                 let y = ((yBase - offset) % totalGridHeight + totalGridHeight) % totalGridHeight - imgH;
                 const drawImg = (posY) => {
                     if (posY + imgH > -imgH && posY < height + imgH) {
-                        if (img && img.complete && img.naturalWidth !== 0) {
+                        ctx.fillStyle = isColor ? "#1c1c1e" : "#111113";
+                        ctx.fillRect(x, posY, imgW, imgH);
+                        if (img && img._loaded && img._fadeAlpha > 0.01) {
+                            ctx.save();
+                            ctx.globalAlpha = img._fadeAlpha;
                             drawCoverImage(ctx, img, x, posY, imgW, imgH);
-                        } else {
-                            ctx.fillStyle = isColor ? "#222" : "#111";
-                            ctx.fillRect(x, posY, imgW, imgH);
+                            ctx.restore();
                         }
                     }
                 };
@@ -1549,11 +1575,13 @@
                 const y = ((yBase - offset) % totalGridHeight + totalGridHeight) % totalGridHeight - imgH;
                 const drawCard = (posY) => {
                     if (posY + imgH > -20 && posY < height + 20) {
-                        if (img && img.complete && img.naturalWidth !== 0) {
+                        targetCtx.fillStyle = isColor ? "#1f1f23" : "#111114";
+                        targetCtx.fillRect(x, posY, imgW, imgH);
+                        if (img && img._loaded && img._fadeAlpha > 0.01) {
+                            targetCtx.save();
+                            targetCtx.globalAlpha = img._fadeAlpha;
                             drawCoverImage(targetCtx, img, x, posY, imgW, imgH);
-                        } else {
-                            targetCtx.fillStyle = isColor ? "#242428" : "#111114";
-                            targetCtx.fillRect(x, posY, imgW, imgH);
+                            targetCtx.restore();
                         }
                     }
                 };
@@ -1677,6 +1705,13 @@
             lastFrameTime = ts;
 
             if (!document.hidden && !isLightboxOpen) {
+                // 每張背景圖載入完成後以約 0.7 秒漸進淡入，避免畫面突然跳出
+                for (let i = 0; i < loadedImages.length; i++) {
+                    const img = loadedImages[i];
+                    if (img._loaded && img._fadeAlpha < 1) {
+                        img._fadeAlpha = Math.min(1, img._fadeAlpha + dt * 1.45);
+                    }
+                }
                 if (isMobileView()) renderMobile(ts, dt);
                 else renderDesktop(dt);
             }
