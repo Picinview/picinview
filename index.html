@@ -11,7 +11,13 @@
         gtag('config', 'G-9Y47DQBEEC');
     </script>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#050505">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Picinview">
+    <link rel="manifest" href="./manifest.json">
     <title>Picinview Photolife</title>
 
     <!-- 網頁簡介與社交分享設定 -->
@@ -28,6 +34,9 @@
 
     <link rel="icon" href="https://lh3.googleusercontent.com/d/1nlQ80tqa_n17eIqIyCcxsyDnfAktjrnY=w32" type="image/png">
     <link rel="apple-touch-icon" href="https://lh3.googleusercontent.com/d/1nlQ80tqa_n17eIqIyCcxsyDnfAktjrnY=w180">
+
+    <!-- OneSignal Web Push SDK（改由導覽列 Nikon 鏡頭旋轉開關控制，關閉預設浮動小鈴鐺） -->
+    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 
     <link href="https://fonts.googleapis.com/css2?family=Licorice&family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
@@ -72,7 +81,8 @@
         .fixed-page { min-height: 100vh; width: 100%; overflow-y: auto; }
 
         nav {
-            position: fixed; top: 0; left: 0; width: 100%; padding: 2.5rem;
+            position: fixed; top: 0; left: 0; width: 100%;
+            padding: calc(2.5rem + env(safe-area-inset-top, 0px)) 2.5rem 2.5rem;
             display: flex; justify-content: space-between; align-items: center;
             pointer-events: auto; z-index: 100; isolation: isolate;
         }
@@ -281,7 +291,7 @@
         #mobile-menu-backdrop.open { display: block; }
         #mobile-menu {
             position: fixed;
-            top: 4.5rem;
+            top: calc(4.5rem + env(safe-area-inset-top, 0px));
             right: 1.25rem;
             min-width: 184px;
             padding: 0.75rem 1.35rem;
@@ -323,6 +333,158 @@
             align-items: center;
             justify-content: flex-end;
         }
+        /* Nikon 鏡頭接環通知開關（正上方點＝關閉／右上角點＝開啟鎖定） */
+        .notify-lens-btn {
+            position: relative;
+            width: 30px; height: 30px;
+            padding: 0;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 255, 255, 0.36);
+            transition: opacity 0.3s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+            -webkit-tap-highlight-color: transparent;
+        }
+        .notify-lens-btn:hover { transform: scale(1.06); }
+        .notify-lens-btn:active { transform: scale(0.94); }
+        .notify-lens-btn.is-busy { opacity: 0.45; pointer-events: none; }
+
+        .lens-svg {
+            width: 28px; height: 28px;
+            overflow: visible;
+        }
+        /* 機身接環上的兩個固定對位點 */
+        .lens-mount-ring {
+            stroke: rgba(255, 255, 255, 0.14);
+            transition: stroke 0.42s ease;
+        }
+        .lens-dot-off {
+            fill: rgba(255, 255, 255, 0.52);
+            transition: fill 0.4s ease, opacity 0.4s ease;
+        }
+        .lens-dot-on {
+            fill: rgba(255, 255, 255, 0.18);
+            transition: fill 0.4s ease, filter 0.45s ease;
+            transform-origin: 29.8px 10.6px;
+        }
+        /* 旋轉鏡頭主體（模擬裝鏡頭卡入定位的阻尼回彈） */
+        .lens-rotor {
+            transform-origin: 18px 18px;
+            transform: rotate(0deg);
+            transition: transform 0.58s cubic-bezier(0.34, 1.32, 0.42, 1);
+            will-change: transform;
+        }
+        .lens-barrel {
+            stroke: rgba(255, 255, 255, 0.36);
+            fill: rgba(255, 255, 255, 0.02);
+            transition: stroke 0.42s ease, fill 0.42s ease;
+        }
+        /* 獨立高光層：轉動時微微往反方向偏轉，模擬真實鏡片反光 */
+        .lens-glint-group {
+            transform-origin: 18px 18px;
+            transform: rotate(0deg);
+            transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+        .lens-glint {
+            stroke: rgba(255, 255, 255, 0.24);
+            transition: stroke 0.42s ease, opacity 0.42s ease;
+        }
+        .lens-index-dot {
+            fill: rgba(255, 255, 255, 0.5);
+            transition: fill 0.42s ease, filter 0.45s ease;
+        }
+
+        /* 開啟狀態：鏡身順時針轉 58° 對齊右上點，高光微逆時針滑動 -16° */
+        .notify-lens-btn.is-on .lens-rotor {
+            transform: rotate(58deg);
+        }
+        .notify-lens-btn.is-on .lens-glint-group {
+            transform: rotate(-16deg);
+        }
+        .notify-lens-btn.is-on .lens-mount-ring {
+            stroke: rgba(255, 255, 255, 0.28);
+        }
+        .notify-lens-btn.is-on .lens-dot-off {
+            fill: rgba(255, 255, 255, 0.18);
+        }
+        .notify-lens-btn.is-on .lens-dot-on {
+            fill: #ffffff;
+            filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.78));
+            animation: lensLockPulse 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.28s 1;
+        }
+        .notify-lens-btn.is-on .lens-barrel {
+            stroke: #ffffff;
+            fill: rgba(255, 255, 255, 0.06);
+        }
+        .notify-lens-btn.is-on .lens-glint {
+            stroke: rgba(255, 255, 255, 0.88);
+        }
+        .notify-lens-btn.is-on .lens-index-dot {
+            fill: #ffffff;
+            filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.85));
+        }
+
+        @keyframes lensLockPulse {
+            0%   { transform: scale(1); }
+            45%  { transform: scale(1.65); }
+            100% { transform: scale(1); }
+        }
+
+        /* 手機下拉選單中的通知列 */
+        .mobile-notify-row {
+            width: 100%;
+            padding: 0.62rem 0 0.35rem;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.65rem;
+            cursor: pointer;
+            border-top: 1px solid rgba(255, 255, 255, 0.07);
+            margin-top: 0.1rem;
+        }
+        .mobile-notify-label {
+            font-size: 0.68rem;
+            font-weight: 400;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.45);
+            transition: color 0.35s ease, font-weight 0.25s ease;
+        }
+        .mobile-notify-row.is-on .mobile-notify-label {
+            color: rgba(255, 255, 255, 0.96);
+            font-weight: 700;
+        }
+
+        /* 通知提示 Toast */
+        #notify-toast {
+            position: fixed;
+            bottom: calc(1.75rem + env(safe-area-inset-bottom, 0px));
+            left: 50%;
+            transform: translateX(-50%) translateY(12px);
+            padding: 0.55rem 1.15rem;
+            border-radius: 999px;
+            background: rgba(12, 12, 16, 0.72);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: rgba(255, 255, 255, 0.92);
+            font-size: 0.68rem;
+            letter-spacing: 0.16em;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            z-index: 3000;
+            transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        #notify-toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
         .mobile-nav-link:last-child { border-bottom: none; }
         .mobile-nav-link:hover { color: rgba(255, 255, 255, 0.9); }
         .mobile-nav-link.current { font-weight: 900; color: #ffffff; }
@@ -333,7 +495,7 @@
         @media (max-width: 768px) {
             .custom-cursor { display: none; }
             body { cursor: auto; }
-            nav { padding: 1.35rem 1.5rem 1.75rem; }
+            nav { padding: calc(1.35rem + env(safe-area-inset-top, 0px)) 1.5rem 1.75rem; }
             nav::before { height: 112px; }
             .nav-mobile-trigger { display: flex; }
             .logo { font-size: 1rem; letter-spacing: 0.2em; }
@@ -422,10 +584,27 @@
 
     <nav>
         <div class="logo" onclick="switchPage('portfolio')">PICINVIEW</div>
-        <div class="hidden md:flex space-x-8">
+        <div class="hidden md:flex items-center space-x-8">
             <div class="nav-link" onclick="switchPage('portfolio')">Portfolio</div>
             <div class="nav-link" onclick="switchPage('about')">About Me</div>
             <div class="nav-link" onclick="switchPage('contact')">Contact</div>
+            <button type="button" class="notify-lens-btn" onclick="togglePushSubscription(event)" aria-label="開啟新作品推播通知" aria-pressed="false" title="開啟新作品推播通知">
+                <svg class="lens-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <!-- 外層固定接環與兩個對位點（正上方＝關閉／右上角 Nikon Z 角度＝開啟） -->
+                        <circle class="lens-mount-ring" cx="18" cy="18" r="14.5" stroke-width="0.9"/>
+                        <circle class="lens-dot-off" cx="18" cy="3.5" r="1.45"/>
+                        <circle class="lens-dot-on" cx="29.8" cy="10.6" r="1.55"/>
+                        <!-- 獨立鏡片高光層：轉動時微微往反方向偏轉 -->
+                        <g class="lens-glint-group">
+                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.35" stroke-linecap="round"/>
+                        </g>
+                        <!-- 簡約旋轉鏡頭主體：單一圓環 + 對位白點 -->
+                        <g class="lens-rotor">
+                            <circle class="lens-barrel" cx="18" cy="18" r="10.2" stroke-width="1.45"/>
+                            <circle class="lens-index-dot" cx="18" cy="7.8" r="1.75"/>
+                        </g>
+                    </svg>
+            </button>
         </div>
         <div id="mobile-menu-trigger" class="nav-mobile-trigger" onclick="toggleMobileMenu(event)" aria-label="開啟選單">
             <div class="hm-icon">
@@ -441,7 +620,29 @@
         <div class="mobile-nav-link current" data-page="portfolio" onclick="switchPage('portfolio'); closeMobileMenu()">Portfolio</div>
         <div class="mobile-nav-link" data-page="about" onclick="switchPage('about'); closeMobileMenu()">About Me</div>
         <div class="mobile-nav-link" data-page="contact" onclick="switchPage('contact'); closeMobileMenu()">Contact</div>
+        <div class="mobile-notify-row" onclick="togglePushSubscription(event)" role="button" tabindex="0" aria-label="新作品推播通知">
+            <span class="mobile-notify-label">Notify</span>
+            <button type="button" class="notify-lens-btn" aria-label="開啟新作品推播通知" aria-pressed="false" tabindex="-1">
+                <svg class="lens-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <!-- 外層固定接環與兩個對位點（正上方＝關閉／右上角 Nikon Z 角度＝開啟） -->
+                        <circle class="lens-mount-ring" cx="18" cy="18" r="14.5" stroke-width="0.9"/>
+                        <circle class="lens-dot-off" cx="18" cy="3.5" r="1.45"/>
+                        <circle class="lens-dot-on" cx="29.8" cy="10.6" r="1.55"/>
+                        <!-- 獨立鏡片高光層：轉動時微微往反方向偏轉 -->
+                        <g class="lens-glint-group">
+                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.35" stroke-linecap="round"/>
+                        </g>
+                        <!-- 簡約旋轉鏡頭主體：單一圓環 + 對位白點 -->
+                        <g class="lens-rotor">
+                            <circle class="lens-barrel" cx="18" cy="18" r="10.2" stroke-width="1.45"/>
+                            <circle class="lens-index-dot" cx="18" cy="7.8" r="1.75"/>
+                        </g>
+                    </svg>
+            </button>
+        </div>
     </div>
+
+    <div id="notify-toast" role="status" aria-live="polite"></div>
 
     <div class="custom-cursor" id="cursor"></div>
 
@@ -1730,6 +1931,112 @@
             requestAnimationFrame(render);
         }
         requestAnimationFrame(render);
+        // =====================================================================
+        // OneSignal Web Push 推播與 Nikon 鏡頭開關連動
+        // =====================================================================
+        let notifyToastTimer = null;
+        function showNotifyToast(message) {
+            const toast = document.getElementById('notify-toast');
+            if (!toast) return;
+            toast.textContent = message;
+            toast.classList.add('show');
+            clearTimeout(notifyToastTimer);
+            notifyToastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+        }
+
+        function setLensUI(isOn, isBusy = false) {
+            document.querySelectorAll('.notify-lens-btn').forEach(btn => {
+                btn.classList.toggle('is-on', Boolean(isOn));
+                btn.classList.toggle('is-busy', Boolean(isBusy));
+                btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+                btn.setAttribute('title', isOn ? '已開啟新作品通知（點擊關閉）' : '開啟新作品推播通知');
+            });
+            document.querySelectorAll('.mobile-notify-row').forEach(row => {
+                row.classList.toggle('is-on', Boolean(isOn));
+            });
+        }
+
+        function isIOSNonStandalone() {
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            return isIOS && !isStandalone;
+        }
+
+        let oneSignalInstance = null;
+        window.OneSignalDeferred = window.OneSignalDeferred || [];
+        window.OneSignalDeferred.push(async function(OneSignal) {
+            oneSignalInstance = OneSignal;
+            await OneSignal.init({
+                appId: "e3f297a5-6680-4cc3-994d-721ea24fc657",
+                safari_web_id: "web.onesignal.auto.69a0d04c-4cfa-4f80-8d34-652264ce8748",
+                notifyButton: {
+                    enable: false,
+                },
+            });
+
+            const syncFromSDK = () => {
+                const optedIn = Boolean(OneSignal.User?.PushSubscription?.optedIn);
+                setLensUI(optedIn, false);
+            };
+            syncFromSDK();
+
+            if (OneSignal.User?.PushSubscription?.addEventListener) {
+                OneSignal.User.PushSubscription.addEventListener('change', syncFromSDK);
+            }
+        });
+
+        window.togglePushSubscription = async (e) => {
+            if (e) e.stopPropagation();
+
+            if (isIOSNonStandalone()) {
+                setLensUI(false, false);
+                showNotifyToast('請先將網站「加入主畫面」再開啟通知');
+                return;
+            }
+            if (!('Notification' in window)) {
+                setLensUI(false, false);
+                showNotifyToast('此瀏覽器目前不支援推播通知');
+                return;
+            }
+            if (Notification.permission === 'denied') {
+                setLensUI(false, false);
+                showNotifyToast('通知已被封鎖，請至瀏覽器設定開啟');
+                return;
+            }
+            if (!oneSignalInstance) {
+                showNotifyToast('推播服務初始化中，請稍後再試');
+                return;
+            }
+
+            const currentlyOn = Boolean(oneSignalInstance.User?.PushSubscription?.optedIn);
+            setLensUI(currentlyOn, true);
+
+            try {
+                if (currentlyOn) {
+                    await oneSignalInstance.User.PushSubscription.optOut();
+                    setLensUI(false, false);
+                    showNotifyToast('已關閉新作品通知');
+                } else {
+                    if (Notification.permission === 'default' && oneSignalInstance.Notifications?.requestPermission) {
+                        await oneSignalInstance.Notifications.requestPermission();
+                    }
+                    if (Notification.permission === 'granted') {
+                        await oneSignalInstance.User.PushSubscription.optIn();
+                        setLensUI(true, false);
+                        showNotifyToast('已開啟新作品通知');
+                    } else if (Notification.permission === 'denied') {
+                        setLensUI(false, false);
+                        showNotifyToast('通知已被封鎖，請至瀏覽器設定開啟');
+                    } else {
+                        setLensUI(false, false);
+                    }
+                }
+            } catch (err) {
+                setLensUI(Boolean(oneSignalInstance.User?.PushSubscription?.optedIn), false);
+                showNotifyToast('操作失敗，請再試一次');
+            }
+        };
     </script>
 </body>
 </html>
