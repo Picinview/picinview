@@ -1,0 +1,31 @@
+{
+  "name": "Picinview Photolife",
+  "short_name": "Picinview",
+  "description": "Pick the evanescent in view",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    {
+      "src": "https://lh3.googleusercontent.com/d/1nlQ80tqa_n17eIqIyCcxsyDnfAktjrnY=w192",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://lh3.googleusercontent.com/d/1nlQ80tqa_n17eIqIyCcxsyDnfAktjrnY=w256",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://lh3.googleusercontent.com/d/1nlQ80tqa_n17eIqIyCcxsyDnfAktjrnY=w512",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
