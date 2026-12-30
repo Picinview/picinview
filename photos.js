@@ -113,6 +113,14 @@ export const CATEGORY_GALLERIES = {
                 "https://lh3.googleusercontent.com/d/1et4hhaYpFLl_h_5e0s8aQHQd0OoUDNkx=w1000"
             ]
         },
+        {
+            type: 'stack',
+            title: '楓',
+            description: '離開他不等於你的世界會崩潰，轉個彎你還能飛。\n— 梁靜茹《別再為他流淚》',
+            images: [
+                "https://lh3.googleusercontent.com/d/1DlIV4fIyh6ZKXwAqgcjL0fAJKne-JDFT=w1000"
+            ]
+        },
         "https://lh3.googleusercontent.com/d/1lN6nzJ45A2TcAshEyDW2UtSRTNBwRq0A=w1000"
     ],
 
