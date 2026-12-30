@@ -356,76 +356,99 @@
             width: 28px; height: 28px;
             overflow: visible;
         }
-        /* 機身接環上的兩個固定對位點 */
+        /* 機身接環與兩個固定對位點（關閉：右上角 +58°／開啟：正上方 0°） */
         .lens-mount-ring {
             stroke: rgba(255, 255, 255, 0.14);
-            transition: stroke 0.42s ease;
+            transition: stroke 0.45s ease;
         }
         .lens-dot-off {
-            fill: rgba(255, 255, 255, 0.52);
-            transition: fill 0.4s ease, opacity 0.4s ease;
+            fill: rgba(255, 255, 255, 0.45);
+            transition: fill 0.42s ease;
         }
         .lens-dot-on {
             fill: rgba(255, 255, 255, 0.18);
-            transition: fill 0.4s ease, filter 0.45s ease;
-            transform-origin: 29.8px 10.6px;
+            transition: fill 0.42s ease, filter 0.45s ease;
+            transform-origin: 18px 3.5px;
         }
-        /* 旋轉鏡頭主體（模擬裝鏡頭卡入定位的阻尼回彈） */
-        .lens-rotor {
+        /* 兩層中間的暗古銅金圈（置於最底層，開啟時從正上方順時針畫滿一圈） */
+        .lens-gold-ring {
+            stroke: #b39055;
+            stroke-linecap: round;
+            stroke-dasharray: 77.6;
+            stroke-dashoffset: 77.6;
+            opacity: 0;
             transform-origin: 18px 18px;
-            transform: rotate(0deg);
-            transition: transform 0.58s cubic-bezier(0.34, 1.32, 0.42, 1);
-            will-change: transform;
+            transform: rotate(-90deg);
+            transition:
+                stroke-dashoffset 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.32s ease,
+                filter 0.45s ease;
         }
-        .lens-barrel {
-            stroke: rgba(255, 255, 255, 0.36);
-            fill: rgba(255, 255, 255, 0.02);
-            transition: stroke 0.42s ease, fill 0.42s ease;
-        }
-        /* 獨立高光層：轉動時微微往反方向偏轉，模擬真實鏡片反光 */
+        /* 獨立鏡片高光層：關閉在 -40°，開啟時順時針轉到 -16° */
         .lens-glint-group {
             transform-origin: 18px 18px;
-            transform: rotate(0deg);
+            transform: rotate(-40deg);
             transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
             will-change: transform;
         }
         .lens-glint {
-            stroke: rgba(255, 255, 255, 0.24);
-            transition: stroke 0.42s ease, opacity 0.42s ease;
+            stroke: rgba(255, 255, 255, 0.22);
+            transition: stroke 0.42s ease;
+        }
+        /* 旋轉鏡頭主體：關閉停在右上角 +58°，開啟逆時針轉到正上方 0° */
+        .lens-rotor {
+            transform-origin: 18px 18px;
+            transform: rotate(58deg);
+            transition: transform 0.58s cubic-bezier(0.34, 1.32, 0.42, 1);
+            will-change: transform;
+        }
+        .lens-barrel {
+            stroke: rgba(255, 255, 255, 0.32);
+            fill: rgba(255, 255, 255, 0.02);
+            transition: stroke 0.42s ease, fill 0.42s ease;
         }
         .lens-index-dot {
-            fill: rgba(255, 255, 255, 0.5);
+            fill: rgba(255, 255, 255, 0.44);
             transition: fill 0.42s ease, filter 0.45s ease;
         }
 
-        /* 開啟狀態：鏡身順時針轉 58° 對齊右上點，高光微逆時針滑動 -16° */
+        /* 開啟狀態：鏡身逆時針轉至正上方鎖定，高光順時針轉至 -16°，暗古銅金圈畫滿一圈 */
         .notify-lens-btn.is-on .lens-rotor {
-            transform: rotate(58deg);
+            transform: rotate(0deg);
         }
         .notify-lens-btn.is-on .lens-glint-group {
             transform: rotate(-16deg);
         }
         .notify-lens-btn.is-on .lens-mount-ring {
-            stroke: rgba(255, 255, 255, 0.28);
+            stroke: rgba(255, 255, 255, 0.26);
         }
         .notify-lens-btn.is-on .lens-dot-off {
-            fill: rgba(255, 255, 255, 0.18);
+            fill: rgba(255, 255, 255, 0.16);
         }
         .notify-lens-btn.is-on .lens-dot-on {
             fill: #ffffff;
-            filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.78));
-            animation: lensLockPulse 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.28s 1;
+            filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.8));
+            animation: lensLockPulse 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.32s 1;
         }
         .notify-lens-btn.is-on .lens-barrel {
             stroke: #ffffff;
-            fill: rgba(255, 255, 255, 0.06);
+            fill: rgba(255, 255, 255, 0.055);
         }
         .notify-lens-btn.is-on .lens-glint {
-            stroke: rgba(255, 255, 255, 0.88);
+            stroke: rgba(255, 255, 255, 0.9);
         }
         .notify-lens-btn.is-on .lens-index-dot {
             fill: #ffffff;
-            filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.85));
+            filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85));
+        }
+        .notify-lens-btn.is-on .lens-gold-ring {
+            stroke-dashoffset: 0;
+            opacity: 0.92;
+            filter: drop-shadow(0 0 2.5px rgba(179, 144, 85, 0.32));
+            transition:
+                stroke-dashoffset 0.76s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+                opacity 0.25s ease 0.12s,
+                filter 0.5s ease 0.25s;
         }
 
         @keyframes lensLockPulse {
@@ -590,13 +613,15 @@
             <div class="nav-link" onclick="switchPage('contact')">Contact</div>
             <button type="button" class="notify-lens-btn" onclick="togglePushSubscription(event)" aria-label="開啟新作品推播通知" aria-pressed="false" title="開啟新作品推播通知">
                 <svg class="lens-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <!-- 外層固定接環與兩個對位點（正上方＝關閉／右上角 Nikon Z 角度＝開啟） -->
+                        <!-- 兩層中間的暗古銅金圈（放在最底層，確保在圓點後面） -->
+                        <circle class="lens-gold-ring" cx="18" cy="18" r="12.35" stroke-width="1.15"/>
+                        <!-- 外層固定接環與兩個對位點（右上角 Nikon Z 角度＝關閉／正上方＝開啟） -->
                         <circle class="lens-mount-ring" cx="18" cy="18" r="14.5" stroke-width="0.9"/>
-                        <circle class="lens-dot-off" cx="18" cy="3.5" r="1.45"/>
-                        <circle class="lens-dot-on" cx="29.8" cy="10.6" r="1.55"/>
-                        <!-- 獨立鏡片高光層：轉動時微微往反方向偏轉 -->
+                        <circle class="lens-dot-off" cx="29.8" cy="10.6" r="1.45"/>
+                        <circle class="lens-dot-on" cx="18" cy="3.5" r="1.55"/>
+                        <!-- 獨立鏡片高光層：關閉 -40°，開啟時順時針轉到 -16° -->
                         <g class="lens-glint-group">
-                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.35" stroke-linecap="round"/>
+                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.4" stroke-linecap="round"/>
                         </g>
                         <!-- 簡約旋轉鏡頭主體：單一圓環 + 對位白點 -->
                         <g class="lens-rotor">
@@ -624,13 +649,15 @@
             <span class="mobile-notify-label">Notify</span>
             <button type="button" class="notify-lens-btn" aria-label="開啟新作品推播通知" aria-pressed="false" tabindex="-1">
                 <svg class="lens-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <!-- 外層固定接環與兩個對位點（正上方＝關閉／右上角 Nikon Z 角度＝開啟） -->
+                        <!-- 兩層中間的暗古銅金圈（放在最底層，確保在圓點後面） -->
+                        <circle class="lens-gold-ring" cx="18" cy="18" r="12.35" stroke-width="1.15"/>
+                        <!-- 外層固定接環與兩個對位點（右上角 Nikon Z 角度＝關閉／正上方＝開啟） -->
                         <circle class="lens-mount-ring" cx="18" cy="18" r="14.5" stroke-width="0.9"/>
-                        <circle class="lens-dot-off" cx="18" cy="3.5" r="1.45"/>
-                        <circle class="lens-dot-on" cx="29.8" cy="10.6" r="1.55"/>
-                        <!-- 獨立鏡片高光層：轉動時微微往反方向偏轉 -->
+                        <circle class="lens-dot-off" cx="29.8" cy="10.6" r="1.45"/>
+                        <circle class="lens-dot-on" cx="18" cy="3.5" r="1.55"/>
+                        <!-- 獨立鏡片高光層：關閉 -40°，開啟時順時針轉到 -16° -->
                         <g class="lens-glint-group">
-                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.35" stroke-linecap="round"/>
+                            <path class="lens-glint" d="M13.2 15.8 A5.8 5.8 0 0 1 19.6 12.4" stroke-width="1.4" stroke-linecap="round"/>
                         </g>
                         <!-- 簡約旋轉鏡頭主體：單一圓環 + 對位白點 -->
                         <g class="lens-rotor">
