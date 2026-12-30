@@ -557,12 +557,12 @@
             foldersContainer.appendChild(card);
         });
 
-        // 從所有相簿自動蒐集不重複的照片網址，縮小寬度為 =w600 後隨機取 30 張當背景
+        // 從所有相簿自動蒐集不重複的照片網址並洗牌，縮小寬度為 =w600
         function toThumbUrl(url, width = 600) {
             return String(url || '').replace(/=w\d+/, `=w${width}`);
         }
 
-        function pickRandomBackgroundUrls(count = 30, width = 600) {
+        function buildShuffledBackgroundPool(width = 600) {
             const uniqueUrls = new Set();
             Object.values(CATEGORY_GALLERIES).forEach(items => {
                 (items || []).forEach(photo => {
@@ -580,42 +580,54 @@
                 ? Array.from(uniqueUrls)
                 : BACKGROUND_IMAGES.map(src => toThumbUrl(src, width));
 
-            // Fisher-Yates 洗牌後取前 count 張
+            // Fisher-Yates 洗牌
             for (let i = pool.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [pool[i], pool[j]] = [pool[j], pool[i]];
             }
-            return pool.slice(0, Math.min(count, pool.length));
+            return pool;
         }
 
-        const activeBgUrls = pickRandomBackgroundUrls(30, 600);
-        const loadedImages = activeBgUrls.map(() => {
+        const TARGET_BG_COUNT = 30;
+        const BG_LOAD_CONCURRENCY = 4;
+        const BG_MIN_ASPECT = 0.6;   // 約 3:5，過瘦長的直圖會排除
+        const BG_MAX_ASPECT = 1.65;  // 約 5:3，16:9 與寬全景圖會排除
+
+        const bgCandidatePool = buildShuffledBackgroundPool(600);
+        // 預先保留 30 個固定空位，確保篩選補位時已顯示的照片不會跳動
+        const loadedImages = Array.from({ length: TARGET_BG_COUNT }, () => null);
+        let acceptedBgCount = 0;
+        let nextBgCandidateIndex = 0;
+
+        // 漸進式背景載入佇列：一次最多並行下載 4 張，並自動跳過長寬比過於極端的照片
+        function pumpBackgroundQueue() {
+            if (acceptedBgCount >= TARGET_BG_COUNT || nextBgCandidateIndex >= bgCandidatePool.length) return;
+            const url = bgCandidatePool[nextBgCandidateIndex++];
             const img = new Image();
             img.decoding = 'async';
             img.fetchPriority = 'low';
             img._loaded = false;
             img._fadeAlpha = 0;
-            return img;
-        });
 
-        // 漸進式背景載入佇列：一次最多並行下載 4 張，避免首屏瞬間塞爆頻寬造成 lag
-        let nextBgLoadIndex = 0;
-        const BG_LOAD_CONCURRENCY = 4;
-        function pumpBackgroundQueue() {
-            if (nextBgLoadIndex >= activeBgUrls.length) return;
-            const idx = nextBgLoadIndex++;
-            const img = loadedImages[idx];
-            const advance = () => {
-                img._loaded = img.complete && img.naturalWidth > 0;
+            img.onload = () => {
+                if (acceptedBgCount >= TARGET_BG_COUNT) return;
+                const w = img.naturalWidth;
+                const h = img.naturalHeight;
+                const ratio = h > 0 ? w / h : 0;
+                if (w > 0 && ratio >= BG_MIN_ASPECT && ratio <= BG_MAX_ASPECT) {
+                    img._loaded = true;
+                    loadedImages[acceptedBgCount++] = img;
+                }
                 pumpBackgroundQueue();
             };
-            img.onload = advance;
-            img.onerror = advance;
-            img.src = activeBgUrls[idx];
+            img.onerror = () => {
+                pumpBackgroundQueue();
+            };
+            img.src = url;
         }
         // 等首屏畫面穩定繪製後再分批啟動背景載入
         setTimeout(() => {
-            for (let k = 0; k < Math.min(BG_LOAD_CONCURRENCY, activeBgUrls.length); k++) {
+            for (let k = 0; k < Math.min(BG_LOAD_CONCURRENCY, bgCandidatePool.length); k++) {
                 pumpBackgroundQueue();
             }
         }, 120);
@@ -1708,7 +1720,7 @@
                 // 每張背景圖載入完成後以約 0.7 秒漸進淡入，避免畫面突然跳出
                 for (let i = 0; i < loadedImages.length; i++) {
                     const img = loadedImages[i];
-                    if (img._loaded && img._fadeAlpha < 1) {
+                    if (img && img._loaded && img._fadeAlpha < 1) {
                         img._fadeAlpha = Math.min(1, img._fadeAlpha + dt * 1.45);
                     }
                 }
