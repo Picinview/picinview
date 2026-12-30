@@ -557,8 +557,41 @@
             foldersContainer.appendChild(card);
         });
 
-        const loadedImages = BACKGROUND_IMAGES.map(src => {
+        // 從所有相簿自動蒐集不重複的照片網址，縮小寬度為 =w600 後隨機取 20 張當背景
+        function toThumbUrl(url, width = 600) {
+            return String(url || '').replace(/=w\d+/, `=w${width}`);
+        }
+
+        function pickRandomBackgroundUrls(count = 20, width = 600) {
+            const uniqueUrls = new Set();
+            Object.values(CATEGORY_GALLERIES).forEach(items => {
+                (items || []).forEach(photo => {
+                    if (typeof photo === 'string') {
+                        uniqueUrls.add(toThumbUrl(photo, width));
+                    } else if (photo && photo.type === 'stack' && Array.isArray(photo.images)) {
+                        photo.images.forEach(src => uniqueUrls.add(toThumbUrl(src, width)));
+                    } else if (photo && typeof photo === 'object' && photo.src) {
+                        uniqueUrls.add(toThumbUrl(photo.src, width));
+                    }
+                });
+            });
+
+            const pool = uniqueUrls.size > 0
+                ? Array.from(uniqueUrls)
+                : BACKGROUND_IMAGES.map(src => toThumbUrl(src, width));
+
+            // Fisher-Yates 洗牌後取前 count 張
+            for (let i = pool.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+            return pool.slice(0, Math.min(count, pool.length));
+        }
+
+        const activeBgUrls = pickRandomBackgroundUrls(20, 600);
+        const loadedImages = activeBgUrls.map(src => {
             const img = new Image();
+            img.decoding = 'async';
             img.src = src;
             return img;
         });
@@ -566,7 +599,8 @@
         const imageSequence = [];
         function initDynamicSequence() {
             imageSequence.length = 0;
-            const imgCount = BACKGROUND_IMAGES.length;
+            const imgCount = loadedImages.length;
+            if (imgCount === 0) return;
             for (let i = 0; i < 30; i++) imageSequence.push(i % imgCount);
             for (let i = imageSequence.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
@@ -998,7 +1032,6 @@
             }
 
             isLightboxOpen = true;
-            
             lightboxCanGoBack = !fromRoute;
 
             if (!fromRoute && currentCategory && currentWorkSlug) {
